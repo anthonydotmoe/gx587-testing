@@ -1,0 +1,85 @@
+        include "../../inc/hw.inc"
+
+        section ".text.runtime",code
+
+; Send byte and IRQ to Z80
+; d0.b - Command byte
+; 
+; clobbers d0
+SendSoundCmd::
+        ; we don't want to be interrupted during this
+        move    sr,-(sp)
+        ori     #$0700,sr
+
+        move.b  d0,SoundLatch
+        move.w  ControlLatch_Shadow,d0
+        ori.w   #CTRLL_SOUNDON,d0
+        move.w  d0,ControlLatch
+        nop
+        nop
+        nop
+        move.w  ControlLatch_Shadow,ControlLatch
+
+        move    (sp)+,sr
+        rts
+
+;-------------------------------------------------------------------------------
+; Minimal reset of video state
+Runtime_ResetVideoState::
+
+        ; Clear the nametable
+        lea     VRAM_Start,a0   ; VRAM 1
+        lea     $1000(a0),a1    ; VRAM 0
+        lea     $1000(a1),a2    ; CRAM 1
+        lea     $1000(a2),a3    ; CRAM 0
+
+        moveq   #0,d0
+        move.w  #($1000/4)-1,d7
+.clear_nametable_loop:
+        move.l  d0,(a0)+
+        move.l  d0,(a1)+
+        move.l  d0,(a2)+
+        move.l  d0,(a3)+
+        dbra    d7,.clear_nametable_loop
+
+        ; Clear the first tile of character RAM
+        lea     CharacterRAM_Start,a0
+        rept    32/4            ; 32 bytes per tile, 4 bytes per long
+        move.l  d0,(a0)+
+        endr
+
+        ; Clear sprites and scroll RAMs
+        lea     SpriteRAM_Start,a0
+        lea     ScrollXRAM_Start,a1
+        lea     ScrollYRAM_Start,a2
+        move.l  #$00F000F0,d1
+
+.scy_longs equ ScrollYRAM_Size/4
+.scx_longs equ ScrollXRAM_Size/4
+.spr_longs equ SpriteRAM_Size/4
+
+        move.w  #.spr_longs-.scx_longs-1,d7
+.clear_spr_loop:
+        move.l  d0,(a0)+
+        dbra    d7,.clear_spr_loop
+
+        move.w  #.scx_longs-.scy_longs-1,d7
+.clear_scx_loop:
+        move.l  d0,(a0)+
+        move.l  d0,(a1)+
+        dbra    d7,.clear_scx_loop
+
+        move.w  #.scy_longs-1,d7
+.clear_scy_loop:
+        move.l  d0,(a0)+
+        move.l  d0,(a1)+
+        move.l  d1,(a2)+
+        dbra    d7,.clear_scy_loop
+
+        rts
+
+;-------------------------------------------------------------------------------
+        section ".bss.runtime",bss
+
+ControlLatch_Shadow::
+        dcb.w    1

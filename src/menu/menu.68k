@@ -1,0 +1,214 @@
+        section ".text.runtime",code
+
+        include "../../inc/hw.inc"
+        include "../../inc/runtime.inc"
+
+MENU_PALETTE_BASE       equ 0
+MENU_ENTRIES_START_Y    equ 4
+MENU_ENTRIES_X          equ 2
+MENU_ENTRIES_X_PAD      equ 2
+
+ATTR_NORMAL             equ $2000+MENU_PALETTE_BASE+0
+ATTR_HIGHLIGHT          equ $6000+MENU_PALETTE_BASE+1
+ATTR_TITLE              equ $2000+MENU_PALETTE_BASE+2
+ATTR_SUB                equ $2000+MENU_PALETTE_BASE+3
+
+BG_HIGHLIGHT_VRAM       equ ATTR_HIGHLIGHT&$FF00
+BG_HIGHLIGHT_CRAM       equ ATTR_HIGHLIGHT&$00FF
+
+
+;-------------------------------------------------------------------------------
+Menu_RunMenu::
+        bsr.w   Runtime_ResetVideoState
+        bsr.w   Text_UploadFont
+        bsr.w   Menu_InitPalettes
+        bsr.w   Menu_DrawBackgroundText
+        bsr.w   Menu_DrawList
+        bsr.w   Menu_HighlightSelected
+
+        bsr.w   Menu_MainLoop
+
+        bra.b   Menu_RunMenu
+
+;-------------------------------------------------------------------------------
+Menu_MainLoop:
+        stop    #$2000                  ; wait for VSync
+
+        move.b  Inputs+IN_P1_Pressed,d0 ; get inputs for this frame
+        move.w  Menu_SelectedItem,d1
+
+.check_up:
+        btst    #PADB_UP,d0
+        beq.b   .check_down
+        subq.w  #1,d1
+        bpl.b   .continue
+        moveq   #Menu_NumEntries-1,d1
+        bra.b   .continue
+
+.check_down:
+        btst    #PADB_DOWN,d0
+        beq.b   .none_pressed
+        addq.w  #1,d1
+        cmpi.w  #Menu_NumEntries,d1
+        bne.b   .continue
+        moveq   #0,d1
+
+.continue:
+        move.w  d1,Menu_SelectedItem
+        bsr.w   Menu_HighlightSelected
+
+.none_pressed:
+        bra.b   Menu_MainLoop
+
+;-------------------------------------------------------------------------------
+Menu_DrawList:
+        move.w  #ATTR_NORMAL,d1
+        moveq   #Menu_NumEntries,d6
+        moveq   #0,d7
+        lea     Menu_Entries(pc),a3
+.loop:
+        moveq   #MENU_ENTRIES_X+MENU_ENTRIES_X_PAD,d4
+        moveq   #MENU_ENTRIES_START_Y,d5
+        add.w   d7,d5
+        jsr     Text_SetPosition
+        movea.l (a3)+,a0
+        addq    #4,a3
+        jsr     Text_PutString
+        addq    #1,d7
+        cmp.w   d7,d6
+        bne.b   .loop
+
+        rts
+
+;-------------------------------------------------------------------------------
+Menu_HighlightSelected:
+        move.w  Menu_SelectedItem,d7            ; get current selected item
+        addq.w  #MENU_ENTRIES_START_Y,d7        ; add Y offset
+
+        ; Add selection cursor
+        moveq   #MENU_ENTRIES_X,d4
+        move.w  d7,d5
+        jsr     Text_SetPosition
+        move.w  #ATTR_HIGHLIGHT,d1
+        moveq   #'>',d0
+        jsr     Text_PutChar
+
+        ; Change VRAM/CRAM attributes for selected row
+.vram_attr_long equ (((ATTR_HIGHLIGHT>>8)&$FF)<<24)|(((ATTR_HIGHLIGHT>>8)&$FF)<<16)|(((ATTR_HIGHLIGHT>>8)&$FF)<<8)|((ATTR_HIGHLIGHT>>8)&$FF)
+.cram_attr_long equ ((ATTR_HIGHLIGHT&$FF)<<24)|((ATTR_HIGHLIGHT&$FF)<<16)|((ATTR_HIGHLIGHT&$FF)<<8)|(ATTR_HIGHLIGHT&$FF)
+
+        move.l  #.vram_attr_long,d0
+        move.l  #.cram_attr_long,d1
+
+        ; a1 points to VRAM tile after cursor
+        ; base it off of tile before cursor
+        rept    28/4
+
+        movep.l d0,$0000+(REPTN*8)-2*2(a1)
+        movep.l d1,$2001+(REPTN*8)-2*2(a1)
+
+        endr
+
+        movep.w d0,$0000+((28/4)*8)-2*2(a1)
+        movep.w d1,$2001+((28/4)*8)-2*2(a1)
+
+        rts
+
+;-------------------------------------------------------------------------------
+Menu_DrawBackgroundText:
+        lea     .text(pc),a3
+
+        move.w  (a3)+,d4
+.loop:
+        move.w  (a3)+,d5
+        move.w  (a3)+,d1
+        jsr     Text_SetPosition
+        move.w  (a3)+,d0
+        lea     .text(pc,d0.w),a0
+        jsr     Text_PutString
+
+        move.w  (a3)+,d4
+        bpl.b   .loop
+
+        rts
+.text:
+        dc.w    8,1,ATTR_TITLE,.s_heading-.text
+        dc.w    1,2,ATTR_SUB,.s_sep-.text
+        dc.w    1,23,ATTR_SUB,.s_sep-.text
+        dc.w    9,25,ATTR_SUB,.s_instructions1-.text
+        dc.w    9,26,ATTR_SUB,.s_instructions2-.text
+        dc.w    -1
+
+.s_heading:
+        dc.b    "GX587 Diagnostics",0
+.s_sep:
+        dc.b    "______________________________",0
+.s_instructions1:
+        dc.b    "UP/DOWN: Select",0
+.s_instructions2:
+        dc.b    "BUTTON 1: Start",0
+
+        even
+
+;-------------------------------------------------------------------------------
+Menu_InitPalettes:
+        move.w  #(.palettes_size/4)-1,d7
+        moveq   #8,d1
+        lea     .palettes(pc),a0
+        lea     PaletteRAM_Start+($40*MENU_PALETTE_BASE),a1
+
+.copy_loop:
+        move.l  (a0)+,d0
+        movep.l d0,1(a1)
+        adda.l  d1,a1
+        dbra    d7,.copy_loop
+        rts
+
+.palettes:
+        dc.w    $0000,$6739,$1CE7,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000
+        dc.w    $4D80,$4FFF,$01EF,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000
+        dc.w    $0000,$7795,$2D48,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000
+        dc.w    $0000,$4E73,$1CE7,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000
+.palettes_end:
+.palettes_size equ .palettes_end-.palettes
+
+;-------------------------------------------------------------------------------
+Menu_Entries:
+        dc.l    Name_Inputs,0
+        dc.l    Name_PaletteRAM,0
+        dc.l    Name_ImageDisplay,0
+        dc.l    Name_SpriteZoom,0
+        dc.l    Name_Interlace,0
+        dc.l    Name_VideoRAM,0
+        dc.l    Name_CharacterRAM,0
+Menu_Entries_End:
+
+Menu_NumEntries equ (Menu_Entries_End-Menu_Entries)/8
+
+Name_Inputs:
+        dc.b    "Input & DIP Switches",0
+
+Name_PaletteRAM:
+        dc.b    "Palette RAM Timing",0
+
+Name_ImageDisplay:
+        dc.b    "Image Display",0
+
+Name_SpriteZoom:
+        dc.b    "Sprite & Zoom Test",0
+
+Name_Interlace:
+        dc.b    "Interlace Test",0
+
+Name_VideoRAM:
+        dc.b    "VRAM Access Test",0
+
+Name_CharacterRAM:
+        dc.b    "CHR RAM Access Test",0
+
+        even
+
+;-------------------------------------------------------------------------------
+        section ".bss.runtime",bss
+Menu_SelectedItem:
+        dcb.w   1

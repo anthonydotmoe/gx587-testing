@@ -1,0 +1,79 @@
+        section ".text.runtime",code
+
+        include "../../inc/hw.inc"
+
+; d0 - character
+; a1 - destination tile address
+; d1 - character attributes
+Text_PutChar::
+        ; TODO: try to not use stack
+        move.w  d0,-(sp)
+        move.w  d1,d0
+        move.b  1(sp),d0
+        addq    #2,sp
+        move.w  d1,$2000(a1)
+        move.w  d0,(a1)+
+        rts
+
+; a0 - null-terminated string
+; a1 - destination tile address
+; d1 - character attributes
+Text_PutString::
+        lea     $2000(a1),a2
+        move.w  d1,d0
+.loop:
+        move.b  (a0)+,d0
+        beq.b   .done
+
+        move.w  d0,(a1)+
+        move.w  d1,(a2)+
+        bra.b   .loop
+.done:
+        rts
+
+Text_PutHex8::
+        rts
+
+Text_PutHex16::
+        rts
+
+Text_PutHex32::
+        rts
+
+Text_PutDecimal::
+        rts
+
+Text_PutBinary8::
+        rts
+
+; inputs:
+; d4.w - x
+; d5.w - y
+; outputs:
+; a1 - VRAM address for tile
+Text_SetPosition::
+        add.w   d4,d4
+        lsl.w   #7,d5
+        add.w   d4,d5
+        lea     VRAM_Start,a1
+        adda.w  d5,a1
+        rts
+
+Text_ClearLine::
+        rts
+
+Text_UploadFont::
+        lea     .font_data(pc),a0
+        lea     CharacterRAM_Start+(8*4*' '),a1
+        move.w  #(.font_data_size/4)-1,d0
+
+.copy_loop:
+        move.l  (a0)+,(a1)+
+        dbra    d0,.copy_loop
+
+        rts
+
+.font_data:
+        incbin  "font_tiles.bin"
+.font_data_end:
+.font_data_size equ .font_data_end-.font_data

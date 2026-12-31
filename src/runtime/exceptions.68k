@@ -1,0 +1,40 @@
+        include "../../inc/hw.inc"
+        include "../../inc/runtime.inc"
+
+        section ".text.runtime",code
+;-------------------------------------------------------------------------------
+exc_Unhandled::
+        nop
+        nop
+        bra.b   exc_Unhandled
+
+;-------------------------------------------------------------------------------
+        xref    Inputs_Read
+        xref    ControlLatch_Shadow
+
+exc_VBlank::
+        movem.l d0-d2/a0-a1,-(sp)
+
+        ; Acknowledge interrupt
+        andi.w  #~(CTRLL_INT16),ControlLatch_Shadow
+        move.w  ControlLatch_Shadow,ControlLatch
+
+        addq.w  #1,VBlank_FrameCounter
+
+        ; Kick watchdog
+        move.b  d0,Watchdog
+
+        ; Read inputs
+        bsr.w   Inputs_Read
+
+        ; Re-enable interrupt
+        ori.w   #CTRLL_INT16,ControlLatch_Shadow
+        move.w  ControlLatch_Shadow,ControlLatch
+
+        movem.l (sp)+,d0-d2/a0-a1
+        rte
+
+        section ".bss.runtime",code
+
+VBlank_FrameCounter:
+        dcb.w    1

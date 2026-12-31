@@ -1,0 +1,130 @@
+        include "../inc/hw.inc"
+
+bl6     macro
+        lea     .\@_return(pc),a6
+        bra.w   \1
+.\@_return:
+        endm
+
+rl6     macro
+        jmp     (a6)
+        endm
+
+SupervisorStackSize equ $100
+
+InitialSSP      equ WorkRAM_Start+WorkRAM_Size
+InitialUSP      equ WorkRAM_Start+WorkRAM_Size-SupervisorStackSize
+
+; Vector table
+;-------------------------------------------------------------------------------
+        section .vectors
+
+        xref    exc_Unhandled
+        xref    exc_VBlank
+        xref    SendSoundCmd
+
+        dc.l    InitialSSP
+        dc.l    exc_Reset
+
+        rept    23
+        dc.l    exc_Unhandled
+        endr
+
+        dc.l    exc_VBlank                              ; Autovector 1
+        dc.l    exc_VBlank                              ; Autovector 2
+
+        rept    37
+        dc.l    exc_Unhandled
+        endr
+
+        section .text.init
+
+;-------------------------------------------------------------------------------
+        xref    ControlLatch_Shadow
+        xref    Menu_RunMenu
+
+exc_Reset:
+        move    #$2700,sr
+
+        ; Initialize control latch
+        moveq   #0,d0
+        move.w  d0,ControlLatch
+
+        ; Kick watchdog
+        move.b  d0,Watchdog
+
+Init_ClearMemories:
+        lea     .clear_table(pc),a1
+.clear_entry:
+        move.w  (a1)+,d7
+        bmi.b   .continue
+        move.l  (a1)+,d0
+        movea.l (a1)+,a0
+        bl6     Init_ClearArea
+        move.b  d0,Watchdog
+        bra.b   .clear_entry
+
+.clear_table:
+        dc.w    (WorkRAM_Size/4)-1
+        dc.l    $00000000
+        dc.l    WorkRAM_Start
+
+        dc.w    (PaletteRAM_Size/4)-1
+        dc.l    $00000000
+        dc.l    PaletteRAM_Start
+
+        dc.w    (VRAM_Size/4)-1
+        dc.l    $00000000
+        dc.l    VRAM_Start
+
+        dc.w    (CRAM_Size/4)-1
+        dc.l    $00000000
+        dc.l    CRAM_Start
+
+        dc.w    (CharacterRAM_Size/4)-1
+        dc.l    $01010101
+        dc.l    CharacterRAM_Start
+
+        dc.w    (SpriteRAM_Size/4)-1
+        dc.l    $00000000
+        dc.l    SpriteRAM_Start
+
+        dc.w    (ScrollXRAM_Size/4)-1
+        dc.l    $00000000
+        dc.l    ScrollXRAM_Start
+
+        dc.w    (ScrollYRAM_Size/4)-1
+        dc.l    $00F000F0
+        dc.l    ScrollYRAM_Start
+
+        dc.w    -1
+
+.continue:
+        move.b  d0,Watchdog
+
+        ; clear registers
+        lea     WorkRAM_Start,a0
+        movem.l (a0)+,d0-d7/a1-a6
+        movea.l d0,a0
+
+        moveq   #$46,d0
+        jsr     SendSoundCmd
+
+        ; enable VBlank interrupts
+        ori.w   #CTRLL_INT16,ControlLatch_Shadow
+        move.w  ControlLatch_Shadow,ControlLatch
+
+        move    #$2000,sr
+
+        ; branch to the menu
+        bra.b   Menu_RunMenu
+
+;-------------------------------------------------------------------------------
+; Clear (set) longs
+; a0 - start address
+; d7 - long count dbf
+; d0 - value to write
+Init_ClearArea:
+        move.l  d0,(a0)+
+        dbra    d7,Init_ClearArea
+        rl6

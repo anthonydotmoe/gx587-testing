@@ -1,0 +1,62 @@
+        include "../inc/hw.inc"
+        include "../inc/runtime.inc"
+
+        section .text
+
+        xref    Inputs
+
+MainLoop:
+        stop    #$2000
+
+        move.w  PaletteWriteDelay,d0
+.wait:
+        dbra    d0,.wait
+
+        move.l  #$007F00FF,d0
+        lea     PaletteRAM_Start+$40,a6
+        move.l  d0,d1
+        move.l  d0,d2
+        move.l  d0,d3
+        move.l  d0,d4
+        move.l  d0,d5
+        move.l  d0,d6
+        move.l  d0,d7
+        movea.l d0,a0
+        movea.l d0,a1
+        movea.l d0,a2
+        movea.l d0,a3
+        movea.l d0,a4
+        movea.l d0,a5
+
+        movem.l d0-d7/a0-a5,-(a6)
+
+        move.b  Inputs+IN_P1_Held,d0
+
+.check_left:
+        btst    #0,d0
+        beq.b   .check_right
+        subq.w  #1,PaletteWriteDelay
+
+.check_right:
+        btst    #1,d0
+        beq.b   .check_up
+        addq.w  #1,PaletteWriteDelay
+
+.check_up:
+        btst    #2,d0
+        beq.b   .check_down
+        subi.w  #58,PaletteWriteDelay
+
+.check_down:
+        btst    #3,d0
+        beq.b   .done
+        addi.w  #58,PaletteWriteDelay
+
+.done:
+        bra.b   MainLoop
+
+;-------------------------------------------------------------------------------
+        section .bss
+
+PaletteWriteDelay:
+        dcb.w    1

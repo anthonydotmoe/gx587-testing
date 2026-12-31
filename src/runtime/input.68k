@@ -1,0 +1,56 @@
+        include "../../inc/hw.inc"
+        include "../../inc/runtime.inc"
+
+;-------------------------------------------------------------------------------
+        section ".text.runtime",code
+
+O_IN0           equ     IN0-DSW0
+O_IN1           equ     IN1-DSW0
+O_IN2           equ     IN2-DSW0
+O_DSW1          equ     DSW1-DSW0
+
+Inputs_Read::
+        lea     DSW0,a0
+        lea     Inputs,a1
+
+        ; read the four input ports
+        ; D0 = [IN0, IN1, IN2, DSW1]
+        movep.l O_IN0(a0),d0
+
+        ; reconstruct DIPSW3 from IN0/IN1
+        move.l  d0,d2
+        swap    d2
+        add.b   d2,d2
+        roxr.w  #5,d2
+
+        ; read DIPSW1 into the remaining byte
+        ; invert and normailze both DIP banks
+        move.b  (a0),d2
+        not.w   d2
+        andi.w  #$0FFF,d2
+        
+        ; normalize DIPSW2 and mask held inputs
+        not.b   d0
+        andi.l  #$1F7F7FFF,d0
+
+        ; read previous held state
+        ; store new held state and DIPSW2
+        move.l  (a1),d1
+        move.l  d0,(a1)+
+
+        ; calculate newly pressed inputs
+        not.l   d1
+        and.l   d0,d1
+
+        move.l  d1,(a1)+
+
+        ; store DIPSW3 and DIPSW1
+        move.w  d2,(a1)
+
+        rts
+
+;-------------------------------------------------------------------------------
+        section ".bss.runtime",bss
+
+Inputs::
+        dcb.b   IN_Size

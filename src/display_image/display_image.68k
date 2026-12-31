@@ -1,0 +1,74 @@
+        include "../../inc/hw.inc"
+        include "../../inc/runtime.inc"
+
+        section .text
+
+;-------------------------------------------------------------------------------
+TransferChr:
+        move.w  #(CharacterData_Size/4)-1,d7
+        lea     CharacterData(pc),a0
+        lea     CharacterRAM_Start,a1
+
+.copy_loop:
+        move.l  (a0)+,(a1)+
+        dbra    d7,.copy_loop
+
+        rts
+
+;-------------------------------------------------------------------------------
+TransferPalette:
+        move.w  #(PaletteData_Size/4)-1,d7
+        moveq   #8,d1
+        lea     PaletteData(pc),a0
+        lea     PaletteRAM_Start,a1
+
+.copy_loop:
+        move.l  (a0)+,d0
+        movep.l d0,1(a1)
+        adda.l  d1,a1
+        dbra    d7,.copy_loop
+
+        rts
+
+;-------------------------------------------------------------------------------
+WriteTilemap:
+        lea     TilemapData(pc),a0
+        lea     VRAM_Start,a1
+        lea     CRAM_Start,a2
+        moveq   #0,d2
+        moveq   #32*2,d1
+        moveq   #27,d7
+        move.w  #$1000,d0
+
+.loop:
+        moveq   #31,d6
+.write_row:
+        move.w  d0,(a1)+
+        addq.w  #1,d0
+        move.b  (a0)+,d2
+        move.w  d2,(a2)+
+        dbra    d6,.write_row
+        adda.l  d1,a1
+        adda.l  d1,a2
+        dbra    d7,.loop
+
+        rts
+
+;-------------------------------------------------------------------------------
+TilemapData:
+        incbin  "tilemap.bin"
+TilemapData_END:
+TilemapData_Size equ TilemapData_END-TilemapData
+
+PaletteData:
+        incbin  "palette.bin"
+PaletteData_END:
+PaletteData_Size equ PaletteData_END-PaletteData
+
+CharacterData:
+        incbin  "image.chr"
+CharacterData_END:
+CharacterData_Size equ CharacterData_END-CharacterData
+
+;-------------------------------------------------------------------------------
+        section .bss

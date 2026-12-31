@@ -1,0 +1,19 @@
+SECTIONS
+{
+    . = 0x000000;
+
+    .prg_rom 0x000000 : AT(0x000000) {
+        KEEP(*(.vectors))
+
+        *(.text.init)
+        *(.text.runtime)
+        *(.text)
+        *(.text.*)
+    }
+
+    .work_ram 0x080000 (NOLOAD) : {
+        *(.bss.runtime)
+        *(.bss)
+        *(.bss.*)
+    }
+}
