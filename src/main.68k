@@ -107,9 +107,6 @@ Init_ClearMemories:
         movem.l (a0)+,d0-d7/a1-a6
         movea.l d0,a0
 
-        moveq   #$46,d0
-        jsr     SendSoundCmd
-
         ; enable VBlank interrupts
         ori.w   #CTRLL_INT16,ControlLatch_Shadow
         move.w  ControlLatch_Shadow,ControlLatch
