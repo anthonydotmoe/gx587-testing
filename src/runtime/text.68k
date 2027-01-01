@@ -51,12 +51,14 @@ Text_PutBinary8::
 ; d5.w - y
 ; outputs:
 ; a1 - VRAM address for tile
+; clobbers: d0
 Text_SetPosition::
-        add.w   d4,d4
-        lsl.w   #7,d5
-        add.w   d4,d5
+        move.w  d5,d0
+        lsl.w   #7,d0
+        add.w   d4,d0
+        add.w   d4,d0
         lea     VRAM_Start,a1
-        adda.w  d5,a1
+        adda.w  d0,a1
         rts
 
 Text_ClearLine::
