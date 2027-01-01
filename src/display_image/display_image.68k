@@ -3,7 +3,8 @@
 
         section .text
 
-;-------------------------------------------------------------------------------
+ImageDisplay_Entry::
+
 TransferChr:
         move.w  #(CharacterData_Size/4)-1,d7
         lea     CharacterData(pc),a0
@@ -13,9 +14,6 @@ TransferChr:
         move.l  (a0)+,(a1)+
         dbra    d7,.copy_loop
 
-        rts
-
-;-------------------------------------------------------------------------------
 TransferPalette:
         move.w  #(PaletteData_Size/4)-1,d7
         moveq   #8,d1
@@ -28,9 +26,6 @@ TransferPalette:
         adda.l  d1,a1
         dbra    d7,.copy_loop
 
-        rts
-
-;-------------------------------------------------------------------------------
 WriteTilemap:
         lea     TilemapData(pc),a0
         lea     VRAM_Start,a1
@@ -51,6 +46,15 @@ WriteTilemap:
         adda.l  d1,a1
         adda.l  d1,a2
         dbra    d7,.loop
+
+;-------------------------------------------------------------------------------
+MainLoop:
+        stop    #$2000
+
+        move.b  Inputs+IN_P1_Held,d0
+
+        btst    #PADB_B,d0
+        beq.b   MainLoop
 
         rts
 

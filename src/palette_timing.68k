@@ -5,6 +5,21 @@
 
         xref    Inputs
 
+PaletteTiming_Entry::
+        jsr     Runtime_ResetVideoState
+        move.l  #$10101010,d0
+        move.l  #$01010101,d1
+        lea     CharacterRAM_Start,a0
+
+        rept    32/2
+        move.l  d0,(a0)+
+        move.l  d1,(a0)+
+        endr
+
+        move.l  #$00001CE7,d0
+        lea     PaletteRAM_Start,a0
+        movep.l d0,1(a0)
+
 MainLoop:
         stop    #$2000
 
@@ -32,6 +47,16 @@ MainLoop:
 
         move.b  Inputs+IN_P1_Held,d0
 
+.check_step:
+        btst    #PADB_A,d0
+        beq.b   .check_exit
+        move.b  Inputs+IN_P1_Pressed,d0
+
+.check_exit:
+        btst    #PADB_B,d0
+        beq.b   .check_left
+        rts
+
 .check_left:
         btst    #0,d0
         beq.b   .check_right
@@ -53,7 +78,15 @@ MainLoop:
         addi.w  #58,PaletteWriteDelay
 
 .done:
-        bra.b   MainLoop
+        moveq   #27,d4
+        moveq   #26,d5
+        jsr     Text_SetPosition
+
+        move.w  PaletteWriteDelay,d0
+        move.w  #$2002,d1
+        jsr     Text_PutHex16
+
+        bra.w   MainLoop
 
 ;-------------------------------------------------------------------------------
         section .bss
