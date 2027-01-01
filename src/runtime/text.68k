@@ -31,14 +31,47 @@ Text_PutString::
 .done:
         rts
 
+; d0 - value
+; a1 - destination tile address
+; d1 - character attributes
 Text_PutHex8::
-        rts
+        ror.l   #8,d0
+        moveq   #2-1,d2
+        bra.b   Text_PutHex
 
+; d0 - value
+; a1 - destination tile address
+; d1 - character attributes
 Text_PutHex16::
+        swap    d0
+        moveq   #4-1,d2
+        bra.b   Text_PutHex
+
+; d0 - value
+; a1 - destination tile address
+; d1 - character attributes
+Text_PutHex32::
+        moveq   #8-1,d2
+        ; fall through
+
+Text_PutHex:
+        lea     CRAM_Start-VRAM_Start(a1),a2
+        move.w  d1,d3
+
+.loop:
+        rol.l   #4,d0
+        moveq   #$0F,d4
+        and.b   d0,d4
+        move.b  .digits(pc,d4.w),d3
+        move.w  d3,(a1)+
+        move.w  d1,(a2)+
+
+        dbra    d2,.loop
         rts
 
-Text_PutHex32::
-        rts
+.digits:
+        dc.b    "0123456789ABCDEF"
+
 
 Text_PutDecimal::
         rts
