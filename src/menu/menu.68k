@@ -3,19 +3,25 @@
         include "../../inc/hw.inc"
         include "../../inc/runtime.inc"
 
-MENU_PALETTE_BASE       equ 0
-MENU_ENTRIES_START_Y    equ 4
-MENU_ENTRIES_X          equ 2
-MENU_ENTRIES_X_PAD      equ 2
-
 ATTR_NORMAL             equ $2000+MENU_PALETTE_BASE+0
 ATTR_HIGHLIGHT          equ $6000+MENU_PALETTE_BASE+1
 ATTR_TITLE              equ $2000+MENU_PALETTE_BASE+2
 ATTR_SUB                equ $2000+MENU_PALETTE_BASE+3
 
-BG_HIGHLIGHT_VRAM       equ ATTR_HIGHLIGHT&$FF00
-BG_HIGHLIGHT_CRAM       equ ATTR_HIGHLIGHT&$00FF
+MENU_PALETTE_BASE       equ 0
+MENU_ENTRIES_START_Y    equ 4
+MENU_ENTRIES_X          equ 2
+MENU_ENTRIES_X_PAD      equ 2
+MENU_ROW_X              equ MENU_ENTRIES_X-1
+MENU_ROW_WIDTH          equ 30
+MENU_ROW_BASE           equ VRAM_Start+(MENU_ENTRIES_START_Y*128)+(MENU_ROW_X*2)
+MENU_CURSOR_OFFSET      equ (MENU_ENTRIES_X-MENU_ROW_X)*2+1
+MENU_CRAM_OFFSET        equ CRAM_Start-VRAM_Start
 
+VRAM_NORMAL_LONG        equ ((ATTR_NORMAL>>8)&$FF)*$01010101
+CRAM_NORMAL_LONG        equ (ATTR_NORMAL&$FF)*$01010101
+VRAM_HIGHLIGHT_LONG     equ ((ATTR_HIGHLIGHT>>8)&$FF)*$01010101
+CRAM_HIGHLIGHT_LONG     equ (ATTR_HIGHLIGHT&$FF)*$01010101
 
 ;-------------------------------------------------------------------------------
 Menu_RunMenu::
@@ -24,7 +30,10 @@ Menu_RunMenu::
         bsr.w   Menu_InitPalettes
         bsr.w   Menu_DrawBackgroundText
         bsr.w   Menu_DrawList
-        bsr.w   Menu_HighlightSelected
+
+        move.w  Menu_SelectedItem,d0
+        moveq   #1,d1
+        bsr.w   Menu_PaintRow
 
         bsr.w   Menu_MainLoop
 
@@ -36,6 +45,19 @@ Menu_MainLoop:
 
         move.b  Inputs+IN_P1_Pressed,d0 ; get inputs for this frame
         move.w  Menu_SelectedItem,d1
+
+.check_select:
+        btst    #PADB_A,d0
+        beq.b   .check_up
+
+        ; menu item has been selected
+        lsl.w   #3,d1
+        addq    #4,d1
+        movea.l Menu_Entries(pc,d1.w),a0
+
+        ; tail-call the program
+        ; it will RTS back to `Menu_RunMenu`
+        jmp     (a0)
 
 .check_up:
         btst    #PADB_UP,d0
@@ -54,11 +76,46 @@ Menu_MainLoop:
         moveq   #0,d1
 
 .continue:
-        move.w  d1,Menu_SelectedItem
-        bsr.w   Menu_HighlightSelected
+        bsr.w   Menu_SetSelected
 
 .none_pressed:
         bra.b   Menu_MainLoop
+
+;-------------------------------------------------------------------------------
+Menu_Entries:
+        dc.l    Name_Inputs,NoExecutable
+        dc.l    Name_PaletteRAM,PaletteTiming_Entry
+        dc.l    Name_ImageDisplay,ImageDisplay_Entry
+        dc.l    Name_SpriteZoom,NoExecutable
+        dc.l    Name_Interlace,NoExecutable
+        dc.l    Name_VideoRAM,NoExecutable
+        dc.l    Name_CharacterRAM,NoExecutable
+Menu_Entries_End:
+
+Menu_NumEntries equ (Menu_Entries_End-Menu_Entries)/8
+
+Name_Inputs:
+        dc.b    "Input & DIP Switches",0
+
+Name_PaletteRAM:
+        dc.b    "Palette RAM Timing",0
+
+Name_ImageDisplay:
+        dc.b    "Image Display",0
+
+Name_SpriteZoom:
+        dc.b    "Sprite & Zoom Test",0
+
+Name_Interlace:
+        dc.b    "Interlace Test",0
+
+Name_VideoRAM:
+        dc.b    "VRAM Access Test",0
+
+Name_CharacterRAM:
+        dc.b    "CHR RAM Access Test",0
+
+        even
 
 ;-------------------------------------------------------------------------------
 Menu_DrawList:
@@ -78,40 +135,63 @@ Menu_DrawList:
         cmp.w   d7,d6
         bne.b   .loop
 
+NoExecutable:
         rts
 
 ;-------------------------------------------------------------------------------
-Menu_HighlightSelected:
-        move.w  Menu_SelectedItem,d7            ; get current selected item
-        addq.w  #MENU_ENTRIES_START_Y,d7        ; add Y offset
+Menu_PaintRow:
+        lsl.w   #7,d0
+        lea     MENU_ROW_BASE,a1
+        adda.w  d0,a1
 
-        ; Add selection cursor
-        moveq   #MENU_ENTRIES_X,d4
-        move.w  d7,d5
-        jsr     Text_SetPosition
-        move.w  #ATTR_HIGHLIGHT,d1
-        moveq   #'>',d0
-        jsr     Text_PutChar
+        tst.b   d1
+        beq.b   .normal
 
-        ; Change VRAM/CRAM attributes for selected row
-.vram_attr_long equ (((ATTR_HIGHLIGHT>>8)&$FF)<<24)|(((ATTR_HIGHLIGHT>>8)&$FF)<<16)|(((ATTR_HIGHLIGHT>>8)&$FF)<<8)|((ATTR_HIGHLIGHT>>8)&$FF)
-.cram_attr_long equ ((ATTR_HIGHLIGHT&$FF)<<24)|((ATTR_HIGHLIGHT&$FF)<<16)|((ATTR_HIGHLIGHT&$FF)<<8)|(ATTR_HIGHLIGHT&$FF)
+.highlight:
+        move.l  #VRAM_HIGHLIGHT_LONG,d0
+        move.l  #CRAM_HIGHLIGHT_LONG,d1
+        move.b  #'>',MENU_CURSOR_OFFSET(a1)
+        bra.b   .paint
 
-        move.l  #.vram_attr_long,d0
-        move.l  #.cram_attr_long,d1
+.normal:
+        move.l  #VRAM_NORMAL_LONG,d0
+        move.l  #CRAM_NORMAL_LONG,d1
+        move.b  #' ',MENU_CURSOR_OFFSET(a1)
 
-        ; a1 points to VRAM tile after cursor
-        ; base it off of tile before cursor
-        rept    28/4
+.paint:
+        rept    MENU_ROW_WIDTH/4
 
-        movep.l d0,$0000+(REPTN*8)-2*2(a1)
-        movep.l d1,$2001+(REPTN*8)-2*2(a1)
+        movep.l d0,REPTN*8(a1)
+        movep.l d1,MENU_CRAM_OFFSET+1+REPTN*8(a1)
 
         endr
 
-        movep.w d0,$0000+((28/4)*8)-2*2(a1)
-        movep.w d1,$2001+((28/4)*8)-2*2(a1)
+        ; remaining two tiles
+        movep.w d0,(MENU_ROW_WIDTH/4)*8(a1)
+        movep.l d1,MENU_CRAM_OFFSET+1+(MENU_ROW_WIDTH/4)*8(a1)
 
+        rts
+
+;-------------------------------------------------------------------------------
+; d1.w - new selected item
+Menu_SetSelected:
+        move.w  Menu_SelectedItem,d0
+        cmp.w   d0,d1
+        beq.b   .done
+
+        ; record new selection
+        move.w  d1,Menu_SelectedItem
+
+        ; restore the previously selected row
+        moveq   #0,d1
+        bsr.w   Menu_PaintRow
+
+        ; highlight the newly selected row
+        move.w  Menu_SelectedItem,d0
+        moveq   #1,d1
+        bra.w   Menu_PaintRow
+
+.done:
         rts
 
 ;-------------------------------------------------------------------------------
@@ -171,42 +251,6 @@ Menu_InitPalettes:
         dc.w    $0000,$4E73,$1CE7,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000,$0000
 .palettes_end:
 .palettes_size equ .palettes_end-.palettes
-
-;-------------------------------------------------------------------------------
-Menu_Entries:
-        dc.l    Name_Inputs,0
-        dc.l    Name_PaletteRAM,0
-        dc.l    Name_ImageDisplay,0
-        dc.l    Name_SpriteZoom,0
-        dc.l    Name_Interlace,0
-        dc.l    Name_VideoRAM,0
-        dc.l    Name_CharacterRAM,0
-Menu_Entries_End:
-
-Menu_NumEntries equ (Menu_Entries_End-Menu_Entries)/8
-
-Name_Inputs:
-        dc.b    "Input & DIP Switches",0
-
-Name_PaletteRAM:
-        dc.b    "Palette RAM Timing",0
-
-Name_ImageDisplay:
-        dc.b    "Image Display",0
-
-Name_SpriteZoom:
-        dc.b    "Sprite & Zoom Test",0
-
-Name_Interlace:
-        dc.b    "Interlace Test",0
-
-Name_VideoRAM:
-        dc.b    "VRAM Access Test",0
-
-Name_CharacterRAM:
-        dc.b    "CHR RAM Access Test",0
-
-        even
 
 ;-------------------------------------------------------------------------------
         section ".bss.runtime",bss

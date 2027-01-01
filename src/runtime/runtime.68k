@@ -6,7 +6,7 @@
 ; d0.b - Command byte
 ; 
 ; clobbers d0
-SendSoundCmd::
+Runtime_SendSoundCmd::
         ; we don't want to be interrupted during this
         move    sr,-(sp)
         ori     #$0700,sr
@@ -34,9 +34,10 @@ Runtime_ResetVideoState::
         lea     $1000(a2),a3    ; CRAM 0
 
         moveq   #0,d0
+        move.l  #$20002000,d1
         move.w  #($1000/4)-1,d7
 .clear_nametable_loop:
-        move.l  d0,(a0)+
+        move.l  d1,(a0)+
         move.l  d0,(a1)+
         move.l  d0,(a2)+
         move.l  d0,(a3)+
